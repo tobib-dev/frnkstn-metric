@@ -1,0 +1,27 @@
+services:
+  adapter:
+    build: .
+    ports:
+      - "8080:8080"
+    stop_grace_period: 15s
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+  node-exporter:
+    image: prom/node-exporter:v1
+    ports:
+      - "9100:9100"
+  grafana:
+    image: grafana/grafana:13.2
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+  
+volumes:
+  grafana_data:
