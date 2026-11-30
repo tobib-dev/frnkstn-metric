@@ -14,6 +14,7 @@ import (
 
 	logsv1 "github.com/tobib-dev/frnkstn-proto/logs/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 )
 
 func TestEndpoints(t *testing.T) {
@@ -116,6 +117,10 @@ func TestExtractLogs(t *testing.T) {
 				lastSuccess: previousSuccess, lastErr: failure,
 			}
 			client := testLogsClient{getLogs: func(ctx context.Context, request *logsv1.GetLogsRequest) (grpc.ServerStreamingClient[logsv1.GetLogsResponse], error) {
+				md, _ := metadata.FromOutgoingContext(ctx)
+				if auth := md.Get("authorization"); len(auth) != 1 || auth[0] != "Bearer test-token" {
+					t.Fatal("missing or incorrect bearer metadata")
+				}
 				if request.GetOffset() != 4 {
 					t.Fatalf("request offset = %d, want 4", request.GetOffset())
 				}
@@ -124,7 +129,7 @@ func TestExtractLogs(t *testing.T) {
 				}
 				return &testLogsStream{chunks: tc.chunks, err: tc.receiveErr}, tc.startErr
 			}}
-			err := extractLogs(context.Background(), client, state)
+			err := extractLogs(context.Background(), client, state, "test-token")
 			wantErr := tc.startErr
 			if wantErr == nil {
 				wantErr = tc.receiveErr
@@ -195,7 +200,7 @@ func TestExtractLogsRejectsNegativeOffset(t *testing.T) {
 	client := testLogsClient{getLogs: func(context.Context, *logsv1.GetLogsRequest) (grpc.ServerStreamingClient[logsv1.GetLogsResponse], error) {
 		return &testLogsStream{chunks: []*logsv1.GetLogsResponse{{NextOffset: -1}}}, nil
 	}}
-	err := extractLogs(context.Background(), client, state)
+	err := extractLogs(context.Background(), client, state, "test-token")
 	if err == nil || state.lastErr == nil || !state.lastSuccess.IsZero() || state.data.nextOffset != 0 {
 		t.Fatalf("invalid offset was not rejected: error=%v, state=%+v", err, state)
 	}
@@ -207,7 +212,21 @@ func TestExtractLogsInheritsCancellation(t *testing.T) {
 	client := testLogsClient{getLogs: func(ctx context.Context, _ *logsv1.GetLogsRequest) (grpc.ServerStreamingClient[logsv1.GetLogsResponse], error) {
 		return nil, ctx.Err()
 	}}
-	if err := extractLogs(ctx, client, newMetricState()); !errors.Is(err, context.Canceled) {
+	if err := extractLogs(ctx, client, newMetricState(), "test-token"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v, want parent cancellation", err)
+	}
+}
+
+func TestRunRequiresLogsToken(t *testing.T) {
+	for _, name := range []string{"APP_PORT", "APP_LOG", "SEARCH_PORT", "SEARCH_LOG"} {
+		t.Setenv(name, "test-value")
+	}
+	t.Setenv("LOGS_TOKEN", "")
+	if err := run(); err == nil || err.Error() != "missing required environment variables: LOGS_TOKEN" {
+		t.Fatalf("got %v, want missing LOGS_TOKEN error", err)
+	}
+	t.Setenv("APP_PORT", "")
+	if err := run(); err == nil || err.Error() != "missing required environment variables: APP_PORT, LOGS_TOKEN" {
+		t.Fatalf("got %v, want missing APP_PORT and LOGS_TOKEN error", err)
 	}
 }

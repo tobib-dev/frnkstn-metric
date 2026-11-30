@@ -1,6 +1,12 @@
 services:
   adapter:
     build: .
+    environment:
+      APP_PORT: ${APP_PORT:?APP_PORT must be set}
+      APP_LOG: ${APP_LOG:?APP_LOG must be set}
+      SEARCH_PORT: ${SEARCH_PORT:?SEARCH_PORT must be set}
+      SEARCH_LOG: ${SEARCH_LOG:?SEARCH_LOG must be set}
+      LOGS_TOKEN: ${LOGS_TOKEN:?LOGS_TOKEN must be set}
     ports:
       - "8080:8080"
     stop_grace_period: 15s

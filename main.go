@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -21,6 +22,7 @@ import (
 	logsv1 "github.com/tobib-dev/frnkstn-proto/logs/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 )
 
 type config struct {
@@ -28,6 +30,7 @@ type config struct {
 	appLog     string
 	searchPort string
 	searchLog  string
+	logsToken  string
 }
 
 type appData struct {
@@ -179,7 +182,7 @@ func (cfg *config) runExtractor(
 		if ctx.Err() != nil {
 			return
 		}
-		err := extractLogs(ctx, client, state)
+		err := extractLogs(ctx, client, state, cfg.logsToken)
 		if ctx.Err() != nil {
 			return
 		}
@@ -198,6 +201,7 @@ func extractLogs(
 	ctx context.Context,
 	client logsv1.LogsServiceClient,
 	state *metricState,
+	token string,
 ) (err error) {
 	defer func() {
 		if err != nil {
@@ -208,6 +212,7 @@ func extractLogs(
 	}()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
 	state.mu.RLock()
 	data := appData{nextOffset: state.data.nextOffset}
 	state.mu.RUnlock()
@@ -257,15 +262,22 @@ func run() error {
 	appPort := os.Getenv("APP_PORT")
 	searchLog := os.Getenv("SEARCH_LOG")
 	searchPort := os.Getenv("SEARCH_PORT")
-	if appLog == "" || appPort == "" ||
-		searchLog == "" || searchPort == "" {
-		return errors.New("APP_PORT, APP_LOG, SEARCH_PORT, and SEARCH_LOG must be set")
+	logsToken := os.Getenv("LOG_TOKEN")
+	var missing []string
+	for _, name := range []string{"APP_PORT", "APP_LOG", "SEARCH_PORT", "SEARCH_LOG", "LOG_TOKEN"} {
+		if os.Getenv(name) == "" {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("missing required environment variables: %s", strings.Join(missing, ", "))
 	}
 	cfg := config{
 		appPort:    appPort,
 		appLog:     appLog,
 		searchPort: searchPort,
 		searchLog:  searchLog,
+		logsToken:  logsToken,
 	}
 
 	state := newMetricState()
