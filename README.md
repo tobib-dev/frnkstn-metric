@@ -20,7 +20,11 @@ go run .
 | `GET /health` | `200 ok` while the HTTP server is responding. |
 | `GET /ready` | `200 ready` during normal operation; `503 not ready` when shutdown begins. |
 
-The adapter listens on port 8080, handles SIGINT/SIGTERM, and allows up to 10 seconds for active requests to finish. Readiness currently checks only this process; add downstream checks when integrations exist. Each request produces a JSON log with method, path, and duration. Logs are emitted to stdout for collection by the container runtime; no log ingestion or forwarding backend is configured.
+The extractor polls `localhost:$APP_PORT` over plaintext gRPC every 30 seconds, with a 10-second timeout per snapshot. Set `APP_PORT`, `APP_LOG`, `SEARCH_PORT`, and `SEARCH_LOG` in the environment or an optional `.env` file. Only the app gRPC source is currently polled. The protocol selects the log file on the server; the adapter does not pass `APP_LOG` or `SEARCH_LOG` to it. Authentication metadata is not configured yet.
+
+`/metrics` also exposes `extractor_up`, `extractor_last_success_timestamp_seconds`, `extractor_next_offset`, and `extractor_log_bytes`. Each gauge reads the cached state under its RW lock. Failed requests preserve the last successful snapshot and offset, set `extractor_up` to zero, and log the error. Successful snapshots consume all chunks through EOF before publishing state; raw log contents are not exposed as Prometheus metrics.
+
+The adapter listens on port 8080, handles SIGINT/SIGTERM, and allows up to 10 seconds for active requests to finish. Readiness currently checks only this process; add downstream checks when integrations exist. Each request produces a JSON log with method, path, and duration. Adapter logs are emitted to stdout for collection by the container runtime. Fetched log snapshots are cached in memory; no forwarding backend is configured.
 
 Prometheus is available at http://localhost:9090 and scrapes `adapter:8080`, itself, and `node-exporter:9100` every 15 seconds. The targets use Compose service names, so the supplied `prometheus.yml` is intended for the Compose stack. Grafana is available at http://localhost:3000; add `http://prometheus:9090` as its Prometheus data source. The existing Node Exporter service uses container defaults and is not configured for full host monitoring.
 
