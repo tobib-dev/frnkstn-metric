@@ -194,7 +194,11 @@ func (cfg *config) runExtractor(
 	}
 }
 
-func extractLogs(ctx context.Context, client logsv1.LogsServiceClient, state *metricState) (err error) {
+func extractLogs(
+	ctx context.Context,
+	client logsv1.LogsServiceClient,
+	state *metricState,
+) (err error) {
 	defer func() {
 		if err != nil {
 			state.mu.Lock()
@@ -207,7 +211,12 @@ func extractLogs(ctx context.Context, client logsv1.LogsServiceClient, state *me
 	state.mu.RLock()
 	data := appData{nextOffset: state.data.nextOffset}
 	state.mu.RUnlock()
-	stream, err := client.GetLogs(ctx, &logsv1.GetLogsRequest{Offset: data.nextOffset})
+	stream, err := client.GetLogs(
+		ctx,
+		&logsv1.GetLogsRequest{
+			Offset: data.nextOffset,
+		},
+	)
 	if err != nil {
 		return fmt.Errorf("get logs: %w", err)
 	}
